@@ -1,0 +1,89 @@
+name: Build NUSA APRS ESP32 REV1U
+
+# Builds the REV1U sketch (experimental/) with the same toolchain as the REV1T workflow.
+# - any push to branch rev1u-ci, or manual run : build + upload the four BINs as a workflow artifact (no release)
+# - push of a tag named REV1U*              : build, then publish a GitHub pre-release
+# It never writes to firmware/bin and never commits, so the REV1T package stays untouched.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - rev1u-ci
+    tags:
+      - 'REV1U*'
+
+permissions:
+  contents: write
+
+env:
+  SKETCH: experimental/NUSA_APRS_IGATE_DIGI_REV1U_DECODER_C
+  NAME: NUSA_APRS_IGATE_DIGI_REV1U_DECODER_C
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Arduino CLI 1.5.1 and ESP32 Core 3.3.11
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL 'https://downloads.arduino.cc/arduino-cli/arduino-cli_1.5.1_Linux_64bit.tar.gz' -o /tmp/arduino-cli.tgz
+          tar -xzf /tmp/arduino-cli.tgz -C /tmp
+          sudo install -m 0755 /tmp/arduino-cli /usr/local/bin/arduino-cli
+          arduino-cli config init --overwrite
+          arduino-cli config set board_manager.additional_urls 'https://espressif.github.io/arduino-esp32/package_esp32_index.json'
+          arduino-cli core update-index
+          arduino-cli core install 'esp32:esp32@3.3.11'
+
+      - name: Compile REV1U
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/nusa-build
+          arduino-cli compile --fqbn 'esp32:esp32:esp32' --build-path /tmp/nusa-build "$SKETCH" 2>&1 | tee /tmp/compile.log
+
+      - name: Collect four-BIN package
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT=dist/bin
+          mkdir -p "$OUT"
+          cp "/tmp/nusa-build/$NAME.ino.bootloader.bin" "$OUT/bootloader.bin"
+          cp "/tmp/nusa-build/$NAME.ino.partitions.bin" "$OUT/partitions.bin"
+          cp /tmp/nusa-build/boot_app0.bin "$OUT/boot_app0.bin"
+          cp "/tmp/nusa-build/$NAME.ino.bin" "$OUT/firmware.bin"
+          ls -l "$OUT"
+          for f in bootloader.bin partitions.bin boot_app0.bin firmware.bin; do test -s "$OUT/$f"; done
+          (cd "$OUT" && zip -j -X ../NUSA_APRS_ESP32_REV1U_FLASH.zip bootloader.bin partitions.bin boot_app0.bin firmware.bin)
+          (cd dist && sha256sum NUSA_APRS_ESP32_REV1U_FLASH.zip > REV1U_RELEASE_SHA256.txt && cat REV1U_RELEASE_SHA256.txt)
+          (cd "$OUT" && sha256sum bootloader.bin partitions.bin boot_app0.bin firmware.bin)
+          grep -E 'Sketch uses|Global variables use' /tmp/compile.log || true
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: REV1U-flash
+          path: |
+            dist/NUSA_APRS_ESP32_REV1U_FLASH.zip
+            dist/REV1U_RELEASE_SHA256.txt
+            dist/bin/*.bin
+
+      - name: Publish pre-release (tags only)
+        if: startsWith(github.ref, 'refs/tags/REV1U')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          gh release create "$TAG" \
+            dist/NUSA_APRS_ESP32_REV1U_FLASH.zip \
+            dist/REV1U_RELEASE_SHA256.txt \
+            --prerelease \
+            --verify-tag \
+            --title "NUSA APRS ESP32 REV1U — Decoder C (pre-release)" \
+            --notes-file docs/RELEASE_NOTES_REV1U.md

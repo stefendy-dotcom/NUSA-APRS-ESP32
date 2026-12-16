@@ -8,4 +8,18 @@ https://github.com/markqvist/MicroModem
 
 MicroModem is distributed under GNU GPL version 3. See LICENSE_GPLv3.txt.
 
+REV1U adds "Decoder C" (AFSK_RxC.h), a demodulator written for this project (the only receive decoder in REV1U). It is original code; no source
+code from other projects was copied into it. Its design draws on publicly described ideas of the Dire Wolf software
+TNC by John Langner, WB2OSZ (https://github.com/wb2osz/direwolf): quadrature tone correlators with per-tone
+automatic gain control, several slicers with independent phase-locked loops, and bit-flip recovery of frames that
+fail the CRC. Dire Wolf is distributed under GNU GPL version 2 or later. Dire Wolf is also used (unmodified, as a
+separate program) as the reference decoder in docs/DECODER_C_VALIDATION.md.
+
+REV1U removes the receive decoders that were derived from MicroModem (Decoder A and the shared discriminator code in
+AFSK.cpp). Which of the remaining files (for example FIFO.h and the transmit side of AFSK.cpp) still derive from
+MicroModem was not audited for this release, so the paragraph above is left unchanged.
+
+The TNC Test CD referred to in the validation notes is the work of WA8LMF; it is used only as test audio and is not
+redistributed here.
+
 This repository includes complete source code for the generated firmware so the implementation can be inspected and modified.
